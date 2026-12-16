@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/FLUI-logo.png" alt="FLUI PageControl 4D Logo" width="280">
+</p>
+
 <h1 align="center">FluiPageControl4D</h1>
 
 <p align="center">
@@ -175,8 +179,9 @@ O repositório inclui um projeto de demonstração interativo completo dentro da
 Para compilar via linha de comando (Delphi 10.3 Rio):
 
 ```bat
-brcc32 FluiPageControl4D.rc
+brcc32 -foFluiPageControl4D.res FluiPageControl4D.rc
 dcc32 -B -Q -N0build -LEbuild -LNbuild FluiPageControl4D.dpk
+brcc32 -fodemo\DemoPageControl.res demo\DemoPageControl.rc
 dcc32 -B -Q -Usrc -Edemo\Win32\Debug -N0demo\Win32\Debug demo\DemoPageControl.dpr
 ```
 
