@@ -1,0 +1,32 @@
+# Delphi compiled binaries & packages
+*.dcu
+*.bpl
+*.dcp
+*.exe
+*.dll
+*.map
+*.rsm
+*.drc
+*.obj
+*.o
+*.a
+*.lib
+
+# Delphi IDE & user-specific files
+*.local
+*.identcache
+*.dsk
+*.stat
+*.tvsconfig
+*.cfg
+*.dof
+*.~*
+__history/
+__recovery/
+
+# Build output directories
+build/
+Win32/
+Win64/
+demo/Win32/
+demo/Win64/
