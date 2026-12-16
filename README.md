@@ -169,6 +169,10 @@ end;
 
 ## 🖥️ Projeto Demo
 
+<p align="center">
+  <img src="assets/demo-preview.png" alt="Demonstração interativa do FluiPageControl4D" width="820">
+</p>
+
 O repositório inclui um projeto de demonstração interativo completo dentro da pasta [`demo/`](demo/):
 
 - Alternância em tempo real entre todos os **7 estilos** (`tsUnderline`, `tsPills`, `tsSegmented`, `tsCard`, `tsBordered`, `tsSidebar`, `tsFolder`).
