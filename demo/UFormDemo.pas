@@ -1,18 +1,20 @@
-unit UFormDemo;
+﻿unit UFormDemo;
 
 interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
   System.Types, System.UITypes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs,
-  Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.ImgList, FluiPageControl4D;
+  Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.ImgList, Vcl.Imaging.pngimage,
+  FluiPageControl4D;
 
 type
   TFormDemo = class(TForm)
     pnlSidebar: TPanel;
-    lblTitle: TLabel;
-    lblSubtitle: TLabel;
-    scrlSettings: TScrollBox;
+    pnlHeader: TPanel;
+    imgFlui: TImage;
+    lbTitleSettings: TLabel;
+    ScrollBox1: TScrollBox;
     gbStyle: TGroupBox;
     lblTabStyle: TLabel;
     cbbTabStyle: TComboBox;
@@ -20,8 +22,11 @@ type
     cbbTabPosition: TComboBox;
     lblTabAlignment: TLabel;
     cbbTabAlignment: TComboBox;
-    lblAccentColor: TLabel;
-    cbbAccentColor: TComboBox;
+    gbColors: TGroupBox;
+    lblIndicatorColor: TLabel;
+    cbIndicatorColor: TColorBox;
+    lblContentColor: TLabel;
+    cbContentColor: TColorBox;
     gbFeatures: TGroupBox;
     chkShowCloseButtons: TCheckBox;
     chkShowAddButton: TCheckBox;
@@ -41,7 +46,7 @@ type
     btnAddOverflowTabs: TButton;
     btnPrevTab: TButton;
     btnNextTab: TButton;
-    pnlMain: TPanel;
+    pnlPreviewContainer: TPanel;
     pnlTopHeader: TPanel;
     lblPreviewTitle: TLabel;
     lblActiveInfo: TLabel;
@@ -54,7 +59,7 @@ type
     procedure cbbTabStyleChange(Sender: TObject);
     procedure cbbTabPositionChange(Sender: TObject);
     procedure cbbTabAlignmentChange(Sender: TObject);
-    procedure cbbAccentColorChange(Sender: TObject);
+    procedure ColorConfigChange(Sender: TObject);
     procedure chkOptionsClick(Sender: TObject);
     procedure tbarDimensionsChange(Sender: TObject);
     procedure btnAddTabClick(Sender: TObject);
@@ -65,6 +70,10 @@ type
     FPageControl: TFluiPageControl;
     FTabIcons: TImageList;
     FDynamicCounter: Integer;
+    FLoadedFontPath: string;
+    procedure LoadGoogleSansFont;
+    procedure UnloadGoogleSansFont;
+    procedure LoadFluiLogo;
     procedure BuildDemoIcons;
     procedure PopulateInitialPages;
     procedure PopulateSheetContent(ASheet: TFluiTabSheet; const AHeading, ADescription: string);
@@ -84,16 +93,108 @@ implementation
 
 {$R *.dfm}
 
+const
+  FLUI_PREVIEW_BG = TColor($00F8F8F8);
+
+procedure TFormDemo.LoadGoogleSansFont;
+const
+  FONT_REL_PATHS: array[0..3] of string = (
+    '..\..\..\fonts-style\GoogleSans-VariableFont_GRAD,opsz,wght.ttf',
+    '..\..\fonts-style\GoogleSans-VariableFont_GRAD,opsz,wght.ttf',
+    '..\fonts-style\GoogleSans-VariableFont_GRAD,opsz,wght.ttf',
+    'fonts-style\GoogleSans-VariableFont_GRAD,opsz,wght.ttf'
+  );
+var
+  I: Integer;
+  LBaseDir, LCandidate: string;
+begin
+  FLoadedFontPath := '';
+  LBaseDir := ExtractFilePath(ParamStr(0));
+  for I := 0 to High(FONT_REL_PATHS) do
+  begin
+    LCandidate := ExpandFileName(LBaseDir + FONT_REL_PATHS[I]);
+    if FileExists(LCandidate) then
+    begin
+      if AddFontResourceEx(PChar(LCandidate), FR_PRIVATE, nil) > 0 then
+      begin
+        FLoadedFontPath := LCandidate;
+        Break;
+      end;
+    end;
+  end;
+
+  Font.Name := 'Google Sans';
+  lbTitleSettings.Font.Name := 'Google Sans';
+  lblPreviewTitle.Font.Name := 'Google Sans';
+  lblActiveInfo.Font.Name := 'Google Sans';
+end;
+
+procedure TFormDemo.UnloadGoogleSansFont;
+begin
+  if FLoadedFontPath <> '' then
+  begin
+    RemoveFontResourceEx(PChar(FLoadedFontPath), FR_PRIVATE, nil);
+    FLoadedFontPath := '';
+  end;
+end;
+
+procedure TFormDemo.LoadFluiLogo;
+const
+  LOGO_REL_PATHS: array[0..3] of string = (
+    '..\..\..\assets\FLUI-logo.png',
+    '..\..\assets\FLUI-logo.png',
+    '..\assets\FLUI-logo.png',
+    'assets\FLUI-logo.png'
+  );
+var
+  LResStream: TResourceStream;
+  LPng: TPngImage;
+  I: Integer;
+  LBaseDir, LCandidate: string;
+begin
+  if FindResource(HInstance, 'FLUI_LOGO', RT_RCDATA) <> 0 then
+  begin
+    LResStream := TResourceStream.Create(HInstance, 'FLUI_LOGO', RT_RCDATA);
+    try
+      LPng := TPngImage.Create;
+      try
+        LPng.LoadFromStream(LResStream);
+        imgFlui.Picture.Assign(LPng);
+      finally
+        LPng.Free;
+      end;
+    finally
+      LResStream.Free;
+    end;
+    Exit;
+  end;
+
+  LBaseDir := ExtractFilePath(ParamStr(0));
+  for I := 0 to High(LOGO_REL_PATHS) do
+  begin
+    LCandidate := ExpandFileName(LBaseDir + LOGO_REL_PATHS[I]);
+    if FileExists(LCandidate) then
+    begin
+      imgFlui.Picture.LoadFromFile(LCandidate);
+      Break;
+    end;
+  end;
+end;
+
 procedure TFormDemo.FormCreate(Sender: TObject);
 begin
   FDynamicCounter := 0;
+  LoadGoogleSansFont;
+  LoadFluiLogo;
   BuildDemoIcons;
 
   FPageControl := TFluiPageControl.Create(Self);
   FPageControl.Parent := pnlPreviewHost;
   FPageControl.Align := alClient;
-  FPageControl.Color := FLUI_COLOR_ZINC_50;
+  FPageControl.Color := FLUI_PREVIEW_BG;
   FPageControl.ContentColor := clWhite;
+  FPageControl.Font.Name := 'Google Sans';
+  FPageControl.Font.Size := 9;
   FPageControl.TabStyle := tsUnderline;
   FPageControl.TabPosition := tpTop;
   FPageControl.TabAlignment := taLeft;
@@ -115,7 +216,8 @@ begin
   cbbTabStyle.ItemIndex := Integer(FPageControl.TabStyle);
   cbbTabPosition.ItemIndex := Integer(FPageControl.TabPosition);
   cbbTabAlignment.ItemIndex := Integer(FPageControl.TabAlignment);
-  cbbAccentColor.ItemIndex := 0;
+  cbIndicatorColor.Selected := FPageControl.IndicatorColor;
+  cbContentColor.Selected := FPageControl.ContentColor;
 
   chkShowCloseButtons.Checked := FPageControl.ShowCloseButtons;
   chkShowAddButton.Checked := FPageControl.ShowAddButton;
@@ -128,11 +230,11 @@ begin
   tbarTabRounding.Position := FPageControl.TabRounding;
   tbarRounding.Position := FPageControl.Rounding;
   lblTabHeightVal.Caption := Format('Altura da Aba: %d px', [FPageControl.TabHeight]);
-  lblTabRoundingVal.Caption := Format('Arredondamento Aba: %d px', [FPageControl.TabRounding]);
-  lblRoundingVal.Caption := Format('Arredondamento Container: %d px', [FPageControl.Rounding]);
+  lblTabRoundingVal.Caption := Format('Arredondamento da Aba: %d px', [FPageControl.TabRounding]);
+  lblRoundingVal.Caption := Format('Arredondamento do Container: %d px', [FPageControl.Rounding]);
 
   UpdateHeaderInfo;
-  AppendLog('FluiPageControl4D inicializado com 5 abas e 7 estilos modernos GDI+.');
+  AppendLog('FluiPageControl4D inicializado com 5 abas e 7 estilos modernos em GDI+.');
 end;
 
 procedure TFormDemo.FormDestroy(Sender: TObject);
@@ -140,6 +242,7 @@ begin
   if Assigned(FPageControl) then
     FPageControl.Images := nil;
   FreeAndNil(FTabIcons);
+  UnloadGoogleSansFont;
 end;
 
 procedure TFormDemo.BuildDemoIcons;
@@ -147,9 +250,9 @@ const
   ICON_COLORS: array[0..4] of TColor = (
     FLUI_COLOR_BLUE_600,
     FLUI_COLOR_EMERALD,
-    TColor($00D97706),
-    TColor($009333EA),
-    TColor($00E11D48)
+    TColor($000677D9),
+    TColor($00EA3393),
+    TColor($00481DE1)
   );
 var
   I: Integer;
@@ -203,15 +306,16 @@ begin
   LPnlCard.Align := alClient;
   LPnlCard.BevelOuter := bvNone;
   LPnlCard.ParentBackground := False;
-  LPnlCard.Color := clWhite;
+  LPnlCard.Color := FPageControl.ContentColor;
   LPnlCard.Padding.SetBounds(24, 24, 24, 24);
 
   LLblHead := TLabel.Create(LPnlCard);
   LLblHead.Parent := LPnlCard;
   LLblHead.Left := 24;
   LLblHead.Top := 20;
-  LLblHead.Font.Name := 'Segoe UI Semibold';
+  LLblHead.Font.Name := 'Google Sans';
   LLblHead.Font.Size := 15;
+  LLblHead.Font.Style := [fsBold];
   LLblHead.Font.Color := FLUI_COLOR_ZINC_900;
   LLblHead.Caption := AHeading;
 
@@ -221,7 +325,7 @@ begin
   LLblDesc.Top := 54;
   LLblDesc.Width := 460;
   LLblDesc.WordWrap := True;
-  LLblDesc.Font.Name := 'Segoe UI';
+  LLblDesc.Font.Name := 'Google Sans';
   LLblDesc.Font.Size := 10;
   LLblDesc.Font.Color := FLUI_COLOR_ZINC_500;
   LLblDesc.Caption := ADescription;
@@ -229,47 +333,47 @@ begin
   LEdtSample := TEdit.Create(LPnlCard);
   LEdtSample.Parent := LPnlCard;
   LEdtSample.Left := 24;
-  LEdtSample.Top := 112;
-  LEdtSample.Width := 260;
-  LEdtSample.Font.Name := 'Segoe UI';
+  LEdtSample.Top := 116;
+  LEdtSample.Width := 270;
+  LEdtSample.Font.Name := 'Google Sans';
   LEdtSample.Font.Size := 10;
   LEdtSample.Text := 'Campo interativo na aba "' + ASheet.Caption + '"';
 
   LBtnSample := TButton.Create(LPnlCard);
   LBtnSample.Parent := LPnlCard;
-  LBtnSample.Left := 296;
-  LBtnSample.Top := 111;
-  LBtnSample.Width := 110;
+  LBtnSample.Left := 304;
+  LBtnSample.Top := 115;
+  LBtnSample.Width := 116;
   LBtnSample.Height := 27;
-  LBtnSample.Caption := 'Acao Demo';
+  LBtnSample.Caption := 'Ação Demo';
 
   LLblHint := TLabel.Create(LPnlCard);
   LLblHint.Parent := LPnlCard;
   LLblHint.Left := 24;
-  LLblHint.Top := 156;
-  LLblHint.Font.Name := 'Segoe UI';
+  LLblHint.Top := 162;
+  LLblHint.Font.Name := 'Google Sans';
   LLblHint.Font.Size := 9;
   LLblHint.Font.Color := FLUI_COLOR_BLUE_600;
-  LLblHint.Caption := 'Dica: clique em uma aba e use as setas do teclado (Left/Right/Up/Down/Home/End) para navegar.';
+  LLblHint.Caption := 'Dica: clique em uma aba e use as setas do teclado (Esquerda/Direita/Cima/Baixo/Home/End).';
 end;
 
 procedure TFormDemo.PopulateInitialPages;
 var
   LSheet: TFluiTabSheet;
 begin
-  LSheet := FPageControl.AddPage('Visao Geral');
+  LSheet := FPageControl.AddPage('Visão Geral');
   LSheet.ImageIndex := 0;
   LSheet.Closable := False;
-  PopulateSheetContent(LSheet, 'Visao Geral do Sistema',
+  PopulateSheetContent(LSheet, 'Visão Geral do Sistema',
     'Esta aba principal possui Closable = False, demonstrando como proteger abas fixas mesmo com ShowCloseButtons ativado.');
 
   LSheet := FPageControl.AddPage('Analytics');
   LSheet.ImageIndex := 2;
-  LSheet.BadgeText := 'Live';
+  LSheet.BadgeText := 'Ao vivo';
   LSheet.BadgeColor := FLUI_COLOR_EMERALD;
   LSheet.BadgeTextColor := clWhite;
-  PopulateSheetContent(LSheet, 'Metricas & Analytics',
-    'Alterne entre os 7 estilos no painel esquerdo (Underline, Pills, Segmented, Card, Bordered, Sidebar e Folder) e observe a renderizacao GDI+ com antialiasing.');
+  PopulateSheetContent(LSheet, 'Métricas e Analytics',
+    'Alterne entre os 7 estilos no painel esquerdo (Underline, Pílulas, Segmentado, Cartão, Contornado, Sidebar e Pasta) e observe a renderização GDI+ com antialiasing.');
 
   LSheet := FPageControl.AddPage('Mensagens');
   LSheet.ImageIndex := 1;
@@ -277,20 +381,20 @@ begin
   LSheet.BadgeColor := FLUI_COLOR_BLUE_600;
   LSheet.BadgeTextColor := clWhite;
   PopulateSheetContent(LSheet, 'Central de Mensagens',
-    'Badges dinamicos ajustam automaticamente a largura de cada aba e mantem legibilidade em todos os estilos, inclusive sobre pills preenchidos.');
+    'Badges dinâmicos ajustam automaticamente a largura de cada aba e mantêm ótima legibilidade em todos os estilos, inclusive sobre pílulas preenchidas.');
 
-  LSheet := FPageControl.AddPage('Relatorios');
+  LSheet := FPageControl.AddPage('Relatórios');
   LSheet.ImageIndex := 3;
   LSheet.BadgeText := 'Novo';
-  LSheet.BadgeColor := TColor($009333EA);
+  LSheet.BadgeColor := TColor($00EA3393);
   LSheet.BadgeTextColor := clWhite;
-  PopulateSheetContent(LSheet, 'Relatorios Gerenciais',
-    'Experimente alternar TabPosition (Top, Bottom, Left, Right) e TabAlignment (Left, Center, Right, FullWidth) em tempo real.');
+  PopulateSheetContent(LSheet, 'Relatórios Gerenciais',
+    'Experimente alternar TabPosition (Topo, Base, Esquerda, Direita) e TabAlignment (Esquerda, Centro, Direita, Largura Total) em tempo real.');
 
-  LSheet := FPageControl.AddPage('Configuracoes');
+  LSheet := FPageControl.AddPage('Configurações');
   LSheet.ImageIndex := 4;
-  PopulateSheetContent(LSheet, 'Configuracoes Avancadas',
-    'Clique no botao "+" para criar novas abas dinamicamente ou adicione varias abas para testar as setas automaticas de scroll de overflow (< e >).');
+  PopulateSheetContent(LSheet, 'Configurações Avançadas',
+    'Clique no botão "+" para criar novas abas dinamicamente ou adicione várias abas para testar as setas automáticas de rolagem (< e >).');
 
   FPageControl.ActivePageIndex := 0;
 end;
@@ -303,7 +407,7 @@ end;
 procedure TFormDemo.UpdateHeaderInfo;
 begin
   if FPageControl.ActivePage <> nil then
-    lblActiveInfo.Caption := Format('Aba ativa: %s (Indice %d de %d)',
+    lblActiveInfo.Caption := Format('Aba ativa: %s (Índice %d de %d)',
       [FPageControl.ActivePage.Caption, FPageControl.ActivePageIndex + 1, FPageControl.PageCount])
   else
     lblActiveInfo.Caption := Format('Nenhuma aba ativa (Total: %d)', [FPageControl.PageCount]);
@@ -340,11 +444,11 @@ begin
   if chkShowBadges.Checked then
   begin
     LSheet.BadgeText := IntToStr(FDynamicCounter);
-    LSheet.BadgeColor := FLUI_COLOR_BLUE_600;
+    LSheet.BadgeColor := FPageControl.IndicatorColor;
   end;
   PopulateSheetContent(LSheet,
-    Format('Aba Dinamica #%d', [FDynamicCounter]),
-    'Criada dinamicamente via evento OnAddTabClick / AddPage. Voce pode fecha-la clicando no icone X da aba.');
+    Format('Aba Dinâmica #%d', [FDynamicCounter]),
+    'Criada dinamicamente via evento OnAddTabClick / AddPage. Você pode fechá-la clicando no ícone X da aba.');
   FPageControl.ActivePage := LSheet;
   UpdateHeaderInfo;
   AppendLog(Format('OnAddTabClick -> criada "%s"', [LSheet.Caption]));
@@ -377,15 +481,20 @@ begin
   end;
 end;
 
-procedure TFormDemo.cbbAccentColorChange(Sender: TObject);
+procedure TFormDemo.ColorConfigChange(Sender: TObject);
+var
+  I, J: Integer;
+  LSheet: TFluiTabSheet;
 begin
-  case cbbAccentColor.ItemIndex of
-    0: FPageControl.IndicatorColor := FLUI_COLOR_BLUE_600;
-    1: FPageControl.IndicatorColor := FLUI_COLOR_EMERALD;
-    2: FPageControl.IndicatorColor := TColor($00E5464F); // Indigo #4F46E5
-    3: FPageControl.IndicatorColor := TColor($00481DE1); // Rose #E11D48
-    4: FPageControl.IndicatorColor := TColor($000677D9); // Amber #D97706
-    5: FPageControl.IndicatorColor := FLUI_COLOR_ZINC_900;
+  FPageControl.IndicatorColor := cbIndicatorColor.Selected;
+  FPageControl.ContentColor := cbContentColor.Selected;
+
+  for I := 0 to FPageControl.PageCount - 1 do
+  begin
+    LSheet := FPageControl.Pages[I];
+    for J := 0 to LSheet.ControlCount - 1 do
+      if LSheet.Controls[J] is TPanel then
+        TPanel(LSheet.Controls[J]).Color := FPageControl.ContentColor;
   end;
 end;
 
@@ -408,7 +517,7 @@ begin
     if not chkShowBadges.Checked then
       FPageControl.Pages[I].BadgeText := ''
     else if I = 1 then
-      FPageControl.Pages[I].BadgeText := 'Live'
+      FPageControl.Pages[I].BadgeText := 'Ao vivo'
     else if I = 2 then
       FPageControl.Pages[I].BadgeText := '12'
     else if I = 3 then
@@ -422,8 +531,8 @@ begin
   FPageControl.TabRounding := tbarTabRounding.Position;
   FPageControl.Rounding := tbarRounding.Position;
   lblTabHeightVal.Caption := Format('Altura da Aba: %d px', [FPageControl.TabHeight]);
-  lblTabRoundingVal.Caption := Format('Arredondamento Aba: %d px', [FPageControl.TabRounding]);
-  lblRoundingVal.Caption := Format('Arredondamento Container: %d px', [FPageControl.Rounding]);
+  lblTabRoundingVal.Caption := Format('Arredondamento da Aba: %d px', [FPageControl.TabRounding]);
+  lblRoundingVal.Caption := Format('Arredondamento do Container: %d px', [FPageControl.Rounding]);
 end;
 
 procedure TFormDemo.btnAddTabClick(Sender: TObject);

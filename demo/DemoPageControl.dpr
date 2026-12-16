@@ -1,8 +1,10 @@
-program DemoPageControl;
+﻿program DemoPageControl;
 
 uses
   Vcl.Forms,
   UFormDemo in 'UFormDemo.pas' {FormDemo};
+
+{$R *.res}
 
 begin
   Application.Initialize;
