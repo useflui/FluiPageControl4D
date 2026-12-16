@@ -1,4 +1,4 @@
-unit FluiPageControl4D;
+﻿unit FluiPageControl4D;
 
 interface
 
@@ -666,7 +666,7 @@ begin
   ParentColor := False;
   TabStop := True;
   Color := FLUI_COLOR_ZINC_50;
-  Font.Name := 'Segoe UI';
+  Font.Name := 'Google Sans';
   Font.Size := 9;
   Font.Color := FLUI_COLOR_ZINC_900;
   Width := 480;
@@ -1181,7 +1181,7 @@ begin
   if ACaption <> '' then
     Result.Caption := ACaption
   else
-    Result.Caption := Format('Tab %d', [FPages.Count + 1]);
+    Result.Caption := Format('Aba %d', [FPages.Count + 1]);
   Result.PageControl := Self;
 end;
 
