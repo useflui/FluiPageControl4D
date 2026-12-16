@@ -40,14 +40,20 @@
 ## 📦 Instalação
 
 1. Abra o Delphi IDE.
-2. Abra o pacote `FluiPageControl4D.dpk` localizado na raiz do projeto.
-3. No painel **Project Manager**, clique com o botão direito no projeto `FluiPageControl4D.bpl`:
-   - Selecione **Build** (ou `Shift + F9`).
-   - Selecione **Install**.
+2. Abra o pacote de execução `FluiPageControl4D.dpk` e clique em **Build** (ou `Shift + F9`).
+3. Abra o pacote de design `FluiPageControl4DDesign.dpk`, clique em **Build** e depois em **Install**.
 4. Os componentes `TFluiPageControl` e `TFluiTabSheet` serão registrados na paleta de componentes sob a categoria **FLUI**.
 5. Adicione o caminho da pasta `src` ao **Library Path** do Delphi:
    - Acesse **Tools > Options > Language > Delphi > Library**.
    - Em **Selected Platform** (32-bit Windows / 64-bit Windows), adicione o caminho da pasta `...\FluiPageControl4D\src` ao campo **Library Path**.
+
+### Criando páginas em tempo de projeto
+
+Com o pacote de design instalado, clique com o botão direito no `TFluiPageControl` (no formulário ou na janela **Structure**) e use:
+
+- **Nova página**: cria um `TFluiTabSheet` e o seleciona.
+- **Página anterior** / **Próxima página**: navega entre as páginas.
+- **Excluir página**: remove a página ativa.
 
 ---
 

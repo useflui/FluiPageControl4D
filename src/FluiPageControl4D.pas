@@ -382,14 +382,7 @@ type
     property OnResize;
   end;
 
-procedure Register;
-
 implementation
-
-procedure Register;
-begin
-  RegisterComponents('FLUI', [TFluiPageControl, TFluiTabSheet]);
-end;
 
 { TFluiTabSheet }
 
