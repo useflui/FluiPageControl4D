@@ -71,6 +71,7 @@ type
     FTabIcons: TImageList;
     FDynamicCounter: Integer;
     FLoadedFontPath: string;
+    FInitializing: Boolean;
     procedure LoadGoogleSansFont;
     procedure UnloadGoogleSansFont;
     procedure LoadFluiLogo;
@@ -183,58 +184,65 @@ end;
 
 procedure TFormDemo.FormCreate(Sender: TObject);
 begin
-  FDynamicCounter := 0;
-  LoadGoogleSansFont;
-  LoadFluiLogo;
-  BuildDemoIcons;
+  FInitializing := True;
+  try
+    FDynamicCounter := 0;
+    LoadGoogleSansFont;
+    LoadFluiLogo;
+    BuildDemoIcons;
 
-  FPageControl := TFluiPageControl.Create(Self);
-  FPageControl.Parent := pnlPreviewHost;
-  FPageControl.Align := alClient;
-  FPageControl.Color := FLUI_PREVIEW_BG;
-  FPageControl.ContentColor := clWhite;
-  FPageControl.Font.Name := 'Google Sans';
-  FPageControl.Font.Size := 9;
-  FPageControl.TabStyle := tsUnderline;
-  FPageControl.TabPosition := tpTop;
-  FPageControl.TabAlignment := taLeft;
-  FPageControl.TabHeight := 40;
-  FPageControl.TabRounding := 8;
-  FPageControl.Rounding := 10;
-  FPageControl.ShowCloseButtons := True;
-  FPageControl.ShowAddButton := True;
-  FPageControl.AnimateIndicator := True;
-  FPageControl.ShowContentBorder := True;
-  FPageControl.Images := FTabIcons;
-  FPageControl.OnChanging := PageControlChanging;
-  FPageControl.OnChange := PageControlChange;
-  FPageControl.OnTabClose := PageControlTabClose;
-  FPageControl.OnAddTabClick := PageControlAddTabClick;
+    FPageControl := TFluiPageControl.Create(Self);
+    FPageControl.Parent := pnlPreviewHost;
+    FPageControl.Align := alClient;
+    FPageControl.Color := FLUI_PREVIEW_BG;
+    FPageControl.ContentColor := clWhite;
+    FPageControl.Font.Name := 'Google Sans';
+    FPageControl.Font.Size := 9;
+    FPageControl.TabStyle := tsUnderline;
+    FPageControl.TabPosition := tpTop;
+    FPageControl.TabAlignment := taLeft;
+    FPageControl.TabHeight := 40;
+    FPageControl.TabPaddingX := 12;
+    FPageControl.TabRounding := 8;
+    FPageControl.Rounding := 10;
+    FPageControl.ShowCloseButtons := True;
+    FPageControl.ShowAddButton := True;
+    FPageControl.AnimateIndicator := True;
+    FPageControl.ShowContentBorder := True;
+    FPageControl.Images := FTabIcons;
+    FPageControl.OnChanging := PageControlChanging;
+    FPageControl.OnChange := PageControlChange;
+    FPageControl.OnTabClose := PageControlTabClose;
+    FPageControl.OnAddTabClick := PageControlAddTabClick;
 
-  PopulateInitialPages;
+    PopulateInitialPages;
 
-  cbbTabStyle.ItemIndex := Integer(FPageControl.TabStyle);
-  cbbTabPosition.ItemIndex := Integer(FPageControl.TabPosition);
-  cbbTabAlignment.ItemIndex := Integer(FPageControl.TabAlignment);
-  cbIndicatorColor.Selected := FPageControl.IndicatorColor;
-  cbContentColor.Selected := FPageControl.ContentColor;
+    cbbTabStyle.ItemIndex := Integer(FPageControl.TabStyle);
+    cbbTabPosition.ItemIndex := Integer(FPageControl.TabPosition);
+    cbbTabAlignment.ItemIndex := Integer(FPageControl.TabAlignment);
+    cbIndicatorColor.Selected := FPageControl.IndicatorColor;
+    cbContentColor.Selected := FPageControl.ContentColor;
 
-  chkShowCloseButtons.Checked := FPageControl.ShowCloseButtons;
-  chkShowAddButton.Checked := FPageControl.ShowAddButton;
-  chkAnimateIndicator.Checked := FPageControl.AnimateIndicator;
-  chkShowContentBorder.Checked := FPageControl.ShowContentBorder;
-  chkShowIcons.Checked := True;
-  chkShowBadges.Checked := True;
+    chkShowCloseButtons.Checked := FPageControl.ShowCloseButtons;
+    chkShowAddButton.Checked := FPageControl.ShowAddButton;
+    chkAnimateIndicator.Checked := FPageControl.AnimateIndicator;
+    chkShowContentBorder.Checked := FPageControl.ShowContentBorder;
+    chkShowIcons.Checked := True;
+    chkShowBadges.Checked := True;
 
-  tbarTabHeight.Position := FPageControl.TabHeight;
-  tbarTabRounding.Position := FPageControl.TabRounding;
-  tbarRounding.Position := FPageControl.Rounding;
-  lblTabHeightVal.Caption := Format('Altura da Aba: %d px', [FPageControl.TabHeight]);
-  lblTabRoundingVal.Caption := Format('Arredondamento da Aba: %d px', [FPageControl.TabRounding]);
-  lblRoundingVal.Caption := Format('Arredondamento do Container: %d px', [FPageControl.Rounding]);
+    tbarTabHeight.Position := FPageControl.TabHeight;
+    tbarTabRounding.Position := FPageControl.TabRounding;
+    tbarRounding.Position := FPageControl.Rounding;
+    lblTabHeightVal.Caption := Format('Altura da Aba: %d px', [FPageControl.TabHeight]);
+    lblTabRoundingVal.Caption := Format('Arredondamento da Aba: %d px', [FPageControl.TabRounding]);
+    lblRoundingVal.Caption := Format('Arredondamento do Container: %d px', [FPageControl.Rounding]);
 
-  UpdateHeaderInfo;
-  AppendLog('FluiPageControl4D inicializado com 5 abas e 7 estilos modernos em GDI+.');
+    ActiveControl := FPageControl;
+    UpdateHeaderInfo;
+    AppendLog('FluiPageControl4D inicializado com 5 abas e 7 estilos modernos em GDI+.');
+  finally
+    FInitializing := False;
+  end;
 end;
 
 procedure TFormDemo.FormDestroy(Sender: TObject);
@@ -321,9 +329,12 @@ begin
 
   LLblDesc := TLabel.Create(LPnlCard);
   LLblDesc.Parent := LPnlCard;
+  LLblDesc.AutoSize := False;
   LLblDesc.Left := 24;
-  LLblDesc.Top := 54;
-  LLblDesc.Width := 460;
+  LLblDesc.Top := 56;
+  LLblDesc.Width := 680;
+  LLblDesc.Height := 52;
+  LLblDesc.Anchors := [akLeft, akTop, akRight];
   LLblDesc.WordWrap := True;
   LLblDesc.Font.Name := 'Google Sans';
   LLblDesc.Font.Size := 10;
@@ -333,24 +344,28 @@ begin
   LEdtSample := TEdit.Create(LPnlCard);
   LEdtSample.Parent := LPnlCard;
   LEdtSample.Left := 24;
-  LEdtSample.Top := 116;
-  LEdtSample.Width := 270;
+  LEdtSample.Top := 124;
+  LEdtSample.Width := 280;
   LEdtSample.Font.Name := 'Google Sans';
   LEdtSample.Font.Size := 10;
   LEdtSample.Text := 'Campo interativo na aba "' + ASheet.Caption + '"';
 
   LBtnSample := TButton.Create(LPnlCard);
   LBtnSample.Parent := LPnlCard;
-  LBtnSample.Left := 304;
-  LBtnSample.Top := 115;
+  LBtnSample.Left := 316;
+  LBtnSample.Top := 123;
   LBtnSample.Width := 116;
   LBtnSample.Height := 27;
   LBtnSample.Caption := 'Ação Demo';
 
   LLblHint := TLabel.Create(LPnlCard);
   LLblHint.Parent := LPnlCard;
+  LLblHint.AutoSize := False;
   LLblHint.Left := 24;
-  LLblHint.Top := 162;
+  LLblHint.Top := 172;
+  LLblHint.Width := 680;
+  LLblHint.Height := 24;
+  LLblHint.Anchors := [akLeft, akTop, akRight];
   LLblHint.Font.Name := 'Google Sans';
   LLblHint.Font.Size := 9;
   LLblHint.Font.Color := FLUI_COLOR_BLUE_600;
@@ -456,6 +471,8 @@ end;
 
 procedure TFormDemo.cbbTabStyleChange(Sender: TObject);
 begin
+  if FInitializing then
+    Exit;
   if cbbTabStyle.ItemIndex >= 0 then
   begin
     FPageControl.TabStyle := TFluiTabStyle(cbbTabStyle.ItemIndex);
@@ -465,6 +482,8 @@ end;
 
 procedure TFormDemo.cbbTabPositionChange(Sender: TObject);
 begin
+  if FInitializing then
+    Exit;
   if cbbTabPosition.ItemIndex >= 0 then
   begin
     FPageControl.TabPosition := TFluiTabPosition(cbbTabPosition.ItemIndex);
@@ -474,6 +493,8 @@ end;
 
 procedure TFormDemo.cbbTabAlignmentChange(Sender: TObject);
 begin
+  if FInitializing then
+    Exit;
   if cbbTabAlignment.ItemIndex >= 0 then
   begin
     FPageControl.TabAlignment := TFluiTabAlignment(cbbTabAlignment.ItemIndex);
@@ -486,6 +507,8 @@ var
   I, J: Integer;
   LSheet: TFluiTabSheet;
 begin
+  if FInitializing then
+    Exit;
   FPageControl.IndicatorColor := cbIndicatorColor.Selected;
   FPageControl.ContentColor := cbContentColor.Selected;
 
@@ -502,6 +525,8 @@ procedure TFormDemo.chkOptionsClick(Sender: TObject);
 var
   I: Integer;
 begin
+  if FInitializing then
+    Exit;
   FPageControl.ShowCloseButtons := chkShowCloseButtons.Checked;
   FPageControl.ShowAddButton := chkShowAddButton.Checked;
   FPageControl.AnimateIndicator := chkAnimateIndicator.Checked;
@@ -527,6 +552,8 @@ end;
 
 procedure TFormDemo.tbarDimensionsChange(Sender: TObject);
 begin
+  if FInitializing then
+    Exit;
   FPageControl.TabHeight := tbarTabHeight.Position;
   FPageControl.TabRounding := tbarTabRounding.Position;
   FPageControl.Rounding := tbarRounding.Position;
