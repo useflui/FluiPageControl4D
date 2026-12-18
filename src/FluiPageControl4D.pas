@@ -10,6 +10,8 @@ uses
   Vcl.Imaging.pngimage, Vcl.Imaging.jpeg, Vcl.Imaging.GIFImg;
 
 const
+  WM_FLUI_MOTION_CONFIG = WM_USER + 751;
+
   FLUI_COLOR_ZINC_900 = TColor($001B1818); // #18181B
   FLUI_COLOR_ZINC_500 = TColor($007A7171); // #71717A
   FLUI_COLOR_ZINC_200 = TColor($00E7E4E4); // #E4E4E7
@@ -46,6 +48,45 @@ type
     taRight,
     taFullWidth
   );
+
+  TFluiPageTransition = (
+    ptNone,
+    ptSlideHorizontal,
+    ptSlideVertical,
+    ptPopReveal
+  );
+
+  TFluiPageControlMotion = class(TPersistent)
+  private
+    FEnabled: Boolean;
+    FTabTransition: TFluiPageTransition;
+    FTransitionDurationMs: Integer;
+    FBorderBeamOnActiveTab: Boolean;
+    FBorderBeamColorStart: TColor;
+    FBorderBeamColorEnd: TColor;
+    FHoverTabGlow: Boolean;
+    FOnChange: TNotifyEvent;
+    procedure DoChanged;
+    procedure SetEnabled(const Value: Boolean);
+    procedure SetTabTransition(const Value: TFluiPageTransition);
+    procedure SetTransitionDurationMs(const Value: Integer);
+    procedure SetBorderBeamOnActiveTab(const Value: Boolean);
+    procedure SetBorderBeamColorStart(const Value: TColor);
+    procedure SetBorderBeamColorEnd(const Value: TColor);
+    procedure SetHoverTabGlow(const Value: Boolean);
+  public
+    constructor Create;
+    procedure Assign(Source: TPersistent); override;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  published
+    property Enabled: Boolean read FEnabled write SetEnabled default True;
+    property TabTransition: TFluiPageTransition read FTabTransition write SetTabTransition default ptSlideHorizontal;
+    property TransitionDurationMs: Integer read FTransitionDurationMs write SetTransitionDurationMs default 220;
+    property BorderBeamOnActiveTab: Boolean read FBorderBeamOnActiveTab write SetBorderBeamOnActiveTab default False;
+    property BorderBeamColorStart: TColor read FBorderBeamColorStart write SetBorderBeamColorStart default FLUI_COLOR_BLUE_600;
+    property BorderBeamColorEnd: TColor read FBorderBeamColorEnd write SetBorderBeamColorEnd default TColor($00ED3A7C);
+    property HoverTabGlow: Boolean read FHoverTabGlow write SetHoverTabGlow default True;
+  end;
 
   TFluiTabChangingEvent = procedure(Sender: TObject; NewPage: TFluiTabSheet;
     var AllowChange: Boolean) of object;
@@ -187,6 +228,15 @@ type
     FIndicatorCurrent: TGPRectF;
     FIndicatorTarget: TGPRectF;
     FIndicatorInitialized: Boolean;
+    FIndicatorAnimating: Boolean;
+
+    // Motion state
+    FMotion: TFluiPageControlMotion;
+    FTransActive: Boolean;
+    FTransPage: TFluiTabSheet;
+    FTransStartTick: Cardinal;
+    FTransDir: Integer;
+    FBeamPhase: Single;
 
     // Events
     FOnChanging: TFluiTabChangingEvent;
@@ -224,8 +274,15 @@ type
     procedure SetShowCloseButtons(const Value: Boolean);
     procedure SetShowAddButton(const Value: Boolean);
     procedure SetImages(const Value: TCustomImageList);
+    procedure SetMotion(const Value: TFluiPageControlMotion);
 
     procedure ImageListChange(Sender: TObject);
+    procedure MotionChanged(Sender: TObject);
+    procedure EnsureAnimTimer;
+    procedure UpdateMotionTimer;
+    procedure StartPageTransition(APage: TFluiTabSheet; ADirection: Integer);
+    procedure FinishPageTransition;
+    procedure ApplyPageTransitionStep(AProgress: Single);
     procedure AnimTimerTick(Sender: TObject);
 
     procedure InsertPageInternal(APage: TFluiTabSheet);
@@ -257,6 +314,9 @@ type
       ATL: Boolean = True; ATR: Boolean = True;
       ABR: Boolean = True; ABL: Boolean = True): TGPGraphicsPath;
     function CreateFolderTabPath(const ARect: TGPRectF; ARadius, AShoulder: Single): TGPGraphicsPath;
+    function SampleRoundRectPoint(const ARect: TGPRectF; ARadius, AFraction: Single): TGPPointF;
+    procedure PaintBorderBeam(AGraphics: TGPGraphics; const ARect: TGPRectF;
+      ARadius, APhase: Single; AColorStart, AColorEnd: TColor; AWidth: Single);
 
     // Painting sub-routines
     procedure PaintContentArea(AGraphics: TGPGraphics);
@@ -295,6 +355,7 @@ type
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
     procedure CMDesignHitTest(var Message: TCMDesignHitTest); message CM_DESIGNHITTEST;
+    procedure WMFluiMotionConfig(var Message: TMessage); message WM_FLUI_MOTION_CONFIG;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -342,6 +403,7 @@ type
     property ShowCloseButtons: Boolean read FShowCloseButtons write SetShowCloseButtons default False;
     property ShowAddButton: Boolean read FShowAddButton write SetShowAddButton default False;
     property Images: TCustomImageList read FImages write SetImages;
+    property Motion: TFluiPageControlMotion read FMotion write SetMotion;
 
     property OnChanging: TFluiTabChangingEvent read FOnChanging write FOnChanging;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
@@ -385,6 +447,112 @@ type
   procedure Register;
 
 implementation
+
+{ TFluiPageControlMotion }
+
+constructor TFluiPageControlMotion.Create;
+begin
+  inherited Create;
+  FEnabled := True;
+  FTabTransition := ptSlideHorizontal;
+  FTransitionDurationMs := 220;
+  FBorderBeamOnActiveTab := False;
+  FBorderBeamColorStart := FLUI_COLOR_BLUE_600;
+  FBorderBeamColorEnd := TColor($00ED3A7C);
+  FHoverTabGlow := True;
+end;
+
+procedure TFluiPageControlMotion.Assign(Source: TPersistent);
+var
+  LSrc: TFluiPageControlMotion;
+begin
+  if Source is TFluiPageControlMotion then
+  begin
+    LSrc := TFluiPageControlMotion(Source);
+    FEnabled := LSrc.FEnabled;
+    FTabTransition := LSrc.FTabTransition;
+    FTransitionDurationMs := LSrc.FTransitionDurationMs;
+    FBorderBeamOnActiveTab := LSrc.FBorderBeamOnActiveTab;
+    FBorderBeamColorStart := LSrc.FBorderBeamColorStart;
+    FBorderBeamColorEnd := LSrc.FBorderBeamColorEnd;
+    FHoverTabGlow := LSrc.FHoverTabGlow;
+    DoChanged;
+  end
+  else
+    inherited Assign(Source);
+end;
+
+procedure TFluiPageControlMotion.DoChanged;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TFluiPageControlMotion.SetEnabled(const Value: Boolean);
+begin
+  if FEnabled <> Value then
+  begin
+    FEnabled := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetTabTransition(const Value: TFluiPageTransition);
+begin
+  if FTabTransition <> Value then
+  begin
+    FTabTransition := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetTransitionDurationMs(const Value: Integer);
+var
+  LVal: Integer;
+begin
+  LVal := EnsureRange(Value, 60, 1200);
+  if FTransitionDurationMs <> LVal then
+  begin
+    FTransitionDurationMs := LVal;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetBorderBeamOnActiveTab(const Value: Boolean);
+begin
+  if FBorderBeamOnActiveTab <> Value then
+  begin
+    FBorderBeamOnActiveTab := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetBorderBeamColorStart(const Value: TColor);
+begin
+  if FBorderBeamColorStart <> Value then
+  begin
+    FBorderBeamColorStart := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetBorderBeamColorEnd(const Value: TColor);
+begin
+  if FBorderBeamColorEnd <> Value then
+  begin
+    FBorderBeamColorEnd := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiPageControlMotion.SetHoverTabGlow(const Value: Boolean);
+begin
+  if FHoverTabGlow <> Value then
+  begin
+    FHoverTabGlow := Value;
+    DoChanged;
+  end;
+end;
 
 { TFluiTabSheet }
 
@@ -655,10 +823,16 @@ begin
   FHoveredScrollNext := False;
 
   FIndicatorInitialized := False;
-  FAnimTimer := TTimer.Create(Self);
-  FAnimTimer.Interval := 16;
-  FAnimTimer.Enabled := False;
-  FAnimTimer.OnTimer := AnimTimerTick;
+  FIndicatorAnimating := False;
+  FAnimTimer := nil;
+
+  FMotion := TFluiPageControlMotion.Create;
+  FMotion.OnChange := MotionChanged;
+  FTransActive := False;
+  FTransPage := nil;
+  FTransStartTick := 0;
+  FTransDir := 1;
+  FBeamPhase := 0.0;
 
   ControlStyle := ControlStyle + [csAcceptsControls] - [csOpaque];
   DoubleBuffered := True;
@@ -678,7 +852,13 @@ var
   I: Integer;
 begin
   if Assigned(FAnimTimer) then
+  begin
     FAnimTimer.Enabled := False;
+    FreeAndNil(FAnimTimer);
+  end;
+
+  FinishPageTransition;
+  FreeAndNil(FMotion);
 
   if FImages <> nil then
   begin
@@ -702,6 +882,7 @@ begin
   UpdateLayout(False);
   UpdateActivePageVisibility;
   Realign;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
@@ -726,6 +907,7 @@ end;
 procedure TFluiPageControl.SetActivePage(const Value: TFluiTabSheet);
 var
   LChanged: Boolean;
+  LOldIndex, LNewIndex, LDir: Integer;
 begin
   if Value = FActivePage then
     Exit;
@@ -733,7 +915,10 @@ begin
   if (Value <> nil) and (FPages.IndexOf(Value) < 0) then
     Exit;
 
+  LOldIndex := GetActivePageIndex;
+  LNewIndex := FPages.IndexOf(Value);
   LChanged := FActivePage <> Value;
+  FinishPageTransition;
   FActivePage := Value;
 
   if LChanged then
@@ -741,6 +926,19 @@ begin
     UpdateActivePageVisibility;
     EnsureActiveTabVisible;
     UpdateLayout(True);
+
+    if (LOldIndex >= 0) and (LNewIndex >= 0) and (Value <> nil) and
+       FMotion.Enabled and (FMotion.TabTransition <> ptNone) and
+       (not (csDesigning in ComponentState)) and HandleAllocated and Visible then
+    begin
+      if LNewIndex >= LOldIndex then
+        LDir := 1
+      else
+        LDir := -1;
+      StartPageTransition(Value, LDir);
+    end;
+
+    UpdateMotionTimer;
     Invalidate;
   end;
 end;
@@ -1049,33 +1247,192 @@ begin
   Invalidate;
 end;
 
-procedure TFluiPageControl.AnimTimerTick(Sender: TObject);
-const
-  LERP_FACTOR: Single = 0.28;
+procedure TFluiPageControl.SetMotion(const Value: TFluiPageControlMotion);
 begin
-  if (csDesigning in ComponentState) or (not FAnimateIndicator) then
+  FMotion.Assign(Value);
+end;
+
+procedure TFluiPageControl.MotionChanged(Sender: TObject);
+begin
+  if not FMotion.Enabled then
+    FinishPageTransition;
+  UpdateMotionTimer;
+  Invalidate;
+end;
+
+procedure TFluiPageControl.EnsureAnimTimer;
+begin
+  if (FAnimTimer = nil) and (not (csDesigning in ComponentState)) then
   begin
-    FIndicatorCurrent := FIndicatorTarget;
+    FAnimTimer := TTimer.Create(Self);
+    FAnimTimer.Interval := 16;
     FAnimTimer.Enabled := False;
-    Invalidate;
+    FAnimTimer.OnTimer := AnimTimerTick;
+  end;
+end;
+
+procedure TFluiPageControl.UpdateMotionTimer;
+var
+  LNeedsBeam: Boolean;
+  LNeedsTimer: Boolean;
+begin
+  if csDesigning in ComponentState then
+  begin
+    if Assigned(FAnimTimer) then
+      FAnimTimer.Enabled := False;
     Exit;
   end;
 
-  FIndicatorCurrent.X := FIndicatorCurrent.X + (FIndicatorTarget.X - FIndicatorCurrent.X) * LERP_FACTOR;
-  FIndicatorCurrent.Y := FIndicatorCurrent.Y + (FIndicatorTarget.Y - FIndicatorCurrent.Y) * LERP_FACTOR;
-  FIndicatorCurrent.Width := FIndicatorCurrent.Width + (FIndicatorTarget.Width - FIndicatorCurrent.Width) * LERP_FACTOR;
-  FIndicatorCurrent.Height := FIndicatorCurrent.Height + (FIndicatorTarget.Height - FIndicatorCurrent.Height) * LERP_FACTOR;
+  LNeedsBeam := Assigned(FMotion) and FMotion.Enabled and FMotion.BorderBeamOnActiveTab and
+    Visible and HandleAllocated and (FActivePage <> nil);
+  LNeedsTimer := FIndicatorAnimating or FTransActive or LNeedsBeam;
 
-  if (Abs(FIndicatorTarget.X - FIndicatorCurrent.X) < 0.5) and
-     (Abs(FIndicatorTarget.Y - FIndicatorCurrent.Y) < 0.5) and
-     (Abs(FIndicatorTarget.Width - FIndicatorCurrent.Width) < 0.5) and
-     (Abs(FIndicatorTarget.Height - FIndicatorCurrent.Height) < 0.5) then
+  if LNeedsTimer then
   begin
-    FIndicatorCurrent := FIndicatorTarget;
+    EnsureAnimTimer;
+    if Assigned(FAnimTimer) and (not FAnimTimer.Enabled) then
+      FAnimTimer.Enabled := True;
+  end
+  else if Assigned(FAnimTimer) and FAnimTimer.Enabled then
     FAnimTimer.Enabled := False;
+end;
+
+procedure TFluiPageControl.StartPageTransition(APage: TFluiTabSheet; ADirection: Integer);
+begin
+  if (APage = nil) or (csDesigning in ComponentState) or (not FMotion.Enabled) or
+     (FMotion.TabTransition = ptNone) then
+    Exit;
+
+  FTransPage := APage;
+  FTransDir := ADirection;
+  FTransStartTick := GetTickCount;
+  FTransActive := True;
+  FTransPage.Align := alNone;
+  ApplyPageTransitionStep(0.0);
+  UpdateMotionTimer;
+end;
+
+procedure TFluiPageControl.FinishPageTransition;
+begin
+  if FTransActive then
+  begin
+    FTransActive := False;
+    if Assigned(FTransPage) and (FPages.IndexOf(FTransPage) >= 0) then
+    begin
+      FTransPage.Align := alClient;
+      Realign;
+    end;
+    FTransPage := nil;
+  end;
+end;
+
+procedure TFluiPageControl.ApplyPageTransitionStep(AProgress: Single);
+var
+  LTarget: TRect;
+  LEased, LInv: Single;
+  LOffsetX, LOffsetY, LInsetX, LInsetY: Integer;
+begin
+  if (not FTransActive) or (FTransPage = nil) then
+    Exit;
+
+  LTarget := ClientRect;
+  AdjustClientRect(LTarget);
+  LInv := 1.0 - EnsureRange(AProgress, 0.0, 1.0);
+  LEased := 1.0 - (LInv * LInv * LInv); // EaseOutCubic
+
+  case FMotion.TabTransition of
+    ptSlideHorizontal:
+      begin
+        LOffsetX := Round(FTransDir * Min(52, Max(18, LTarget.Width div 5)) * (1.0 - LEased));
+        FTransPage.SetBounds(LTarget.Left + LOffsetX, LTarget.Top,
+          LTarget.Width, LTarget.Height);
+      end;
+    ptSlideVertical:
+      begin
+        LOffsetY := Round(FTransDir * Min(36, Max(14, LTarget.Height div 6)) * (1.0 - LEased));
+        FTransPage.SetBounds(LTarget.Left, LTarget.Top + LOffsetY,
+          LTarget.Width, LTarget.Height);
+      end;
+    ptPopReveal:
+      begin
+        LInsetX := Round(12.0 * (1.0 - LEased));
+        LInsetY := Round(10.0 * (1.0 - LEased));
+        FTransPage.SetBounds(
+          LTarget.Left + LInsetX,
+          LTarget.Top + LInsetY,
+          Max(1, LTarget.Width - LInsetX * 2),
+          Max(1, LTarget.Height - LInsetY * 2)
+        );
+      end;
+  end;
+end;
+
+procedure TFluiPageControl.AnimTimerTick(Sender: TObject);
+const
+  LERP_FACTOR: Single = 0.28;
+var
+  LElapsed: Cardinal;
+  LT: Single;
+  LNeedsPaint: Boolean;
+begin
+  if csDesigning in ComponentState then
+  begin
+    if Assigned(FAnimTimer) then
+      FAnimTimer.Enabled := False;
+    Exit;
   end;
 
-  Invalidate;
+  LNeedsPaint := False;
+
+  if FIndicatorAnimating then
+  begin
+    if (not FAnimateIndicator) or (not FMotion.Enabled) then
+    begin
+      FIndicatorCurrent := FIndicatorTarget;
+      FIndicatorAnimating := False;
+      LNeedsPaint := True;
+    end
+    else
+    begin
+      FIndicatorCurrent.X := FIndicatorCurrent.X + (FIndicatorTarget.X - FIndicatorCurrent.X) * LERP_FACTOR;
+      FIndicatorCurrent.Y := FIndicatorCurrent.Y + (FIndicatorTarget.Y - FIndicatorCurrent.Y) * LERP_FACTOR;
+      FIndicatorCurrent.Width := FIndicatorCurrent.Width + (FIndicatorTarget.Width - FIndicatorCurrent.Width) * LERP_FACTOR;
+      FIndicatorCurrent.Height := FIndicatorCurrent.Height + (FIndicatorTarget.Height - FIndicatorCurrent.Height) * LERP_FACTOR;
+
+      if (Abs(FIndicatorTarget.X - FIndicatorCurrent.X) < 0.5) and
+         (Abs(FIndicatorTarget.Y - FIndicatorCurrent.Y) < 0.5) and
+         (Abs(FIndicatorTarget.Width - FIndicatorCurrent.Width) < 0.5) and
+         (Abs(FIndicatorTarget.Height - FIndicatorCurrent.Height) < 0.5) then
+      begin
+        FIndicatorCurrent := FIndicatorTarget;
+        FIndicatorAnimating := False;
+      end;
+      LNeedsPaint := True;
+    end;
+  end;
+
+  if FTransActive then
+  begin
+    LElapsed := GetTickCount - FTransStartTick;
+    LT := Min(1.0, LElapsed / Max(60, FMotion.TransitionDurationMs));
+    if LT >= 1.0 then
+      FinishPageTransition
+    else
+      ApplyPageTransitionStep(LT);
+  end;
+
+  if FMotion.Enabled and FMotion.BorderBeamOnActiveTab and Visible and HandleAllocated and (FActivePage <> nil) then
+  begin
+    FBeamPhase := FBeamPhase + 0.0085;
+    if FBeamPhase >= 1.0 then
+      FBeamPhase := FBeamPhase - 1.0;
+    LNeedsPaint := True;
+  end;
+
+  if LNeedsPaint then
+    Invalidate;
+
+  UpdateMotionTimer;
 end;
 
 procedure TFluiPageControl.InsertPageInternal(APage: TFluiTabSheet);
@@ -1100,6 +1457,8 @@ var
   LNextPage: TFluiTabSheet;
   LIdx: Integer;
 begin
+  if FTransPage = APage then
+    FinishPageTransition;
   LIdx := FPages.IndexOf(APage);
   if LIdx < 0 then
     Exit;
@@ -1921,29 +2280,29 @@ procedure TFluiPageControl.StartIndicatorAnimation(const ATarget: TGPRectF; AAni
 var
   LSameTarget: Boolean;
 begin
-  if FAnimTimer = nil then
-    Exit;
   LSameTarget := FIndicatorInitialized and
     (Abs(FIndicatorTarget.X - ATarget.X) < 0.5) and
     (Abs(FIndicatorTarget.Y - ATarget.Y) < 0.5) and
     (Abs(FIndicatorTarget.Width - ATarget.Width) < 0.5) and
     (Abs(FIndicatorTarget.Height - ATarget.Height) < 0.5);
 
-  if (not AAnimate) and FAnimTimer.Enabled and LSameTarget then
+  if (not AAnimate) and FIndicatorAnimating and LSameTarget then
     Exit;
 
   FIndicatorTarget := ATarget;
   if (not FIndicatorInitialized) or (not AAnimate) or (not FAnimateIndicator) or
-     (csDesigning in ComponentState) or (not HandleAllocated) or (not Visible) then
+     (not FMotion.Enabled) or (csDesigning in ComponentState) or
+     (not HandleAllocated) or (not Visible) then
   begin
     FIndicatorCurrent := ATarget;
     FIndicatorInitialized := True;
-    FAnimTimer.Enabled := False;
+    FIndicatorAnimating := False;
   end
   else
   begin
-    FAnimTimer.Enabled := True;
+    FIndicatorAnimating := True;
   end;
+  UpdateMotionTimer;
 end;
 
 function TFluiPageControl.FindLayoutIndexByPage(APage: TFluiTabSheet): Integer;
@@ -2085,6 +2444,7 @@ end;
 procedure TFluiPageControl.Resize;
 begin
   inherited Resize;
+  FinishPageTransition;
   UpdateLayout(False);
   Realign;
   Invalidate;
@@ -2131,6 +2491,126 @@ begin
   LHitIdx := TabIndexAtPos(Message.XPos, Message.YPos);
   if LHitIdx >= 0 then
     Message.Result := 1;
+end;
+
+procedure TFluiPageControl.WMFluiMotionConfig(var Message: TMessage);
+begin
+  if Assigned(FMotion) then
+  begin
+    FMotion.FEnabled := (Message.WParam <> 0);
+    if (Message.LParam and $400) <> 0 then
+      FMotion.FBorderBeamOnActiveTab := (Message.LParam and $100) <> 0;
+    if not FMotion.FEnabled then
+      FinishPageTransition;
+    UpdateMotionTimer;
+    Invalidate;
+  end;
+end;
+
+function TFluiPageControl.SampleRoundRectPoint(const ARect: TGPRectF;
+  ARadius, AFraction: Single): TGPPointF;
+var
+  LR, LTopW, LSideH, LArcLen, LPerim, LDist, LAng: Single;
+begin
+  LR := Min(ARadius, Min(ARect.Width, ARect.Height) * 0.5);
+  if LR < 0.0 then
+    LR := 0.0;
+  LTopW := Max(0.0, ARect.Width - 2.0 * LR);
+  LSideH := Max(0.0, ARect.Height - 2.0 * LR);
+  LArcLen := 0.5 * Pi * LR;
+  LPerim := 2.0 * (LTopW + LSideH) + 4.0 * LArcLen;
+  if LPerim <= 0.001 then
+  begin
+    Result := MakePoint(ARect.X, ARect.Y);
+    Exit;
+  end;
+
+  LDist := Frac(AFraction);
+  if LDist < 0.0 then
+    LDist := LDist + 1.0;
+  LDist := LDist * LPerim;
+
+  if LDist <= LTopW then
+    Exit(MakePoint(ARect.X + LR + LDist, ARect.Y));
+  LDist := LDist - LTopW;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := -0.5 * Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + ARect.Width - LR + Cos(LAng) * LR, ARect.Y + LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LSideH then
+    Exit(MakePoint(ARect.X + ARect.Width, ARect.Y + LR + LDist));
+  LDist := LDist - LSideH;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + ARect.Width - LR + Cos(LAng) * LR, ARect.Y + ARect.Height - LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LTopW then
+    Exit(MakePoint(ARect.X + ARect.Width - LR - LDist, ARect.Y + ARect.Height));
+  LDist := LDist - LTopW;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := 0.5 * Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + LR + Cos(LAng) * LR, ARect.Y + ARect.Height - LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LSideH then
+    Exit(MakePoint(ARect.X, ARect.Y + ARect.Height - LR - LDist));
+  LDist := LDist - LSideH;
+
+  LAng := Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+  Result := MakePoint(ARect.X + LR + Cos(LAng) * LR, ARect.Y + LR + Sin(LAng) * LR);
+end;
+
+procedure TFluiPageControl.PaintBorderBeam(AGraphics: TGPGraphics;
+  const ARect: TGPRectF; ARadius, APhase: Single;
+  AColorStart, AColorEnd: TColor; AWidth: Single);
+const
+  STEPS = 24;
+  ARC_FRAC = 0.26;
+var
+  I: Integer;
+  LT1, LT2, LMix, LAlphaF: Single;
+  LP1, LP2: TGPPointF;
+  LCol: TColor;
+  LPen: TGPPen;
+  LAlpha: Byte;
+begin
+  if (ARect.Width <= 4.0) or (ARect.Height <= 4.0) then
+    Exit;
+
+  for I := 0 to STEPS - 1 do
+  begin
+    LT1 := APhase - ARC_FRAC + (I / STEPS) * ARC_FRAC;
+    LT2 := APhase - ARC_FRAC + ((I + 1) / STEPS) * ARC_FRAC;
+    LMix := (I + 0.5) / STEPS;
+    LAlphaF := Sin(LMix * Pi);
+    LAlpha := Round(EnsureRange(LAlphaF * 235.0, 0.0, 235.0));
+    if LAlpha < 8 then
+      Continue;
+
+    LCol := BlendColor(AColorStart, AColorEnd, LMix);
+    LP1 := SampleRoundRectPoint(ARect, ARadius, LT1);
+    LP2 := SampleRoundRectPoint(ARect, ARadius, LT2);
+
+    LPen := TGPPen.Create(ColorToGP(LCol, LAlpha), AWidth);
+    try
+      LPen.SetStartCap(LineCapRound);
+      LPen.SetEndCap(LineCapRound);
+      AGraphics.DrawLine(LPen, LP1, LP2);
+    finally
+      LPen.Free;
+    end;
+  end;
 end;
 
 procedure TFluiPageControl.MouseMove(Shift: TShiftState; X, Y: Integer);
@@ -3100,6 +3580,39 @@ begin
           end;
         end;
       end;
+  end;
+
+  // Hover tab glow micro-interaction
+  if FMotion.Enabled and FMotion.HoverTabGlow and AIsHovered and (not AIsActive) and AItem.Page.TabEnabled then
+  begin
+    LPath := CreateRoundRectPath(
+      MakeRect(LRF.X + 1.0, LRF.Y + 1.0, Max(1.0, LRF.Width - 2.0), Max(1.0, LRF.Height - 2.0)),
+      LRad
+    );
+    try
+      LPen := TGPPen.Create(ColorToGP(FIndicatorColor, 72), 1.2);
+      try
+        AGraphics.DrawPath(LPen, LPath);
+      finally
+        LPen.Free;
+      end;
+    finally
+      LPath.Free;
+    end;
+  end;
+
+  // BorderBeam micro-interaction on active tab
+  if FMotion.Enabled and FMotion.BorderBeamOnActiveTab and AIsActive then
+  begin
+    PaintBorderBeam(
+      AGraphics,
+      MakeRect(LRF.X + 0.5, LRF.Y + 0.5, Max(2.0, LRF.Width - 1.0), Max(2.0, LRF.Height - 1.0)),
+      LRad,
+      FBeamPhase,
+      FMotion.BorderBeamColorStart,
+      FMotion.BorderBeamColorEnd,
+      2.0
+    );
   end;
 
   PaintTabInnerContent(AGraphics, AItem, AIsActive, AIsCloseHovered);
