@@ -1140,7 +1140,8 @@ begin
     FAnimateIndicator := Value;
     if not FAnimateIndicator then
     begin
-      FAnimTimer.Enabled := False;
+      FIndicatorAnimating := False;
+      UpdateMotionTimer;
       FIndicatorCurrent := FIndicatorTarget;
       Invalidate;
     end;
@@ -2168,7 +2169,8 @@ begin
   else
   begin
     FIndicatorInitialized := False;
-    FAnimTimer.Enabled := False;
+    FIndicatorAnimating := False;
+    UpdateMotionTimer;
   end;
 end;
 
